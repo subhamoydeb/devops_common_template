@@ -1,0 +1,172 @@
+# Project CI pipeline for Example Service API.
+# This file belongs to the application/project folder.
+# Reusable implementation stays in the repository-root common templates.
+
+name: exampleservice-exampleapi-$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - development/exampleservice-api
+      - qa/exampleservice-api
+      - production/exampleservice-api
+  paths:
+    include:
+      - ExampleService-api/**
+      - project/**
+      - common-pipeline.yml
+      - build/**
+      - security/**
+
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  # Shared and security groups used by this application.
+  - group: Common_Variable_Group
+  - group: ado-pipeline-secrets
+  - group: ado-artifactory-token
+  - group: Mend-Scan-Secrets
+  - group: Trivy-Scan-Secrets
+
+  # Load only the configuration for the branch being built.
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/development/exampleservice-api') }}:
+      - group: pipeline-config-data-dev
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/qa/exampleservice-api') }}:
+      - group: pipeline-config-data-qa
+  - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/production/exampleservice-api') }}:
+      - group: pipeline-config-data-prod
+
+  - name: imageRepository
+    value: exampleorg/exampleapi
+  - name: dockerfilePath
+    value: $(Build.SourcesDirectory)/ExampleService-api/Dockerfile
+  - name: dockerBuildContext
+    value: $(Build.SourcesDirectory)/ExampleService-api
+  - name: solutionFile
+    value: $(Build.SourcesDirectory)/ExampleService-api/**/*.sln
+  - name: mendConfigFile
+    value: $(Build.SourcesDirectory)/ExampleService-api/mend/wss-unified-agent.config
+  - name: dotnetVersion
+    value: 8.0.x
+  - name: veracodeAppProfile
+    value: Example 2.0
+  - name: veracodeSandboxName
+    value: ExampleServiceAPI-Development
+  - name: trivyEnvironment
+    value: DEV
+  - name: trivyComponent
+    value: ExampleServiceAPI-Api
+
+stages:
+  - stage: BuildAndSecurityScan
+    displayName: Build, publish image and security scans
+    timeoutInMinutes: 120
+    jobs:
+      - job: BuildAndScan
+        displayName: Build and scan Example API
+        timeoutInMinutes: 120
+        cancelTimeoutInMinutes: 5
+        steps:
+          - checkout: self
+            clean: true
+
+          # Common modules are opt-in. A project can add its own steps before
+          # or after this call without editing the shared templates.
+          - template: common-pipeline.yml
+            parameters:
+              enableDockerBuildPush: true
+              enableAksDeploy: false
+              enableDotnetMendScan: true
+              enableNodejsMendScan: false
+              enableDotnetVeracodeScan: true
+              enableTrivyScan: true
+
+              acrServiceConnection: $(acrServiceConnection)
+              imageRepository: $(imageRepository)
+              dockerfilePath: $(dockerfilePath)
+              dockerBuildContext: $(dockerBuildContext)
+              dockerArguments: 'BUILD_CONFIGURATION=Release'
+
+              dotnetProductName: ExampleServiceAPI
+              dotnetProjectName: ExampleService-api
+              dotnetMendConfigFile: $(mendConfigFile)
+              dotnetSolutionFile: $(solutionFile)
+              dotnetVersion: $(dotnetVersion)
+              feedName: b94c288d-0e4f-4ceb-862b-b5db3554d9f6
+
+              veracodeAppProfile: $(veracodeAppProfile)
+              veracodeVersion: ExampleService-api-$(Build.BuildNumber)
+              veracodeSandboxName: $(veracodeSandboxName)
+              veracodeCreateSandbox: true
+              veracodeSolutionFile: $(solutionFile)
+              veracodeDotnetVersion: 8.0.x
+              veracodeFeedName: b94c288d-0e4f-4ceb-862b-b5db3554d9f6
+              publishOutputFolder: exampleservice-api
+              veracodeFailBuildOnPolicyFail: true
+
+              trivyProjectKey: $(Exampleapi_projectKey)
+              trivyEnvironment: $(trivyEnvironment)
+              trivyComponent: $(trivyComponent)
+              acrName: $(acrname)
+
+          # Resolve the CI image tag before publishing the deployment manifest.
+          # This keeps the CD pipeline independent from CI job variables.
+          - task: PowerShell@2
+            displayName: Prepare Kubernetes manifest artifact
+            env:
+              ACR_NAME: $(acrname)
+              IMAGE_REPOSITORY: $(imageRepository)
+              IMAGE_TAG: $(tagname)
+              SOURCE_DIRECTORY: $(Build.SourcesDirectory)
+              ARTIFACT_DIRECTORY: $(Build.ArtifactStagingDirectory)
+            inputs:
+              targetType: inline
+              script: |
+                $ErrorActionPreference = 'Stop'
+
+                $source = Join-Path $env:SOURCE_DIRECTORY "project/manifests/ExampleApi-deployment.yml"
+                $targetDir = Join-Path $env:ARTIFACT_DIRECTORY "manifests"
+                $target = Join-Path $targetDir "ExampleApi-deployment.yml"
+                New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+
+                if (-not (Test-Path $source)) {
+                  throw "Deployment manifest not found: $source"
+                }
+                if ([string]::IsNullOrWhiteSpace($env:ACR_NAME)) {
+                  throw "acrname is empty. Configure the ACR registry variable."
+                }
+                if ([string]::IsNullOrWhiteSpace($env:IMAGE_REPOSITORY)) {
+                  throw "imageRepository is empty."
+                }
+                if ([string]::IsNullOrWhiteSpace($env:IMAGE_TAG)) {
+                  throw "Image tag was not generated by the common Docker template."
+                }
+
+                $registry = $env:ACR_NAME.TrimEnd('/')
+                $imageRepository = $env:IMAGE_REPOSITORY.Trim('/')
+
+                $content = Get-Content -Raw $source
+                $content = $content.Replace("{{containerregistryurl}}", "$registry/$imageRepository")
+                $content = $content.Replace("{{tagname}}", $env:IMAGE_TAG)
+                Set-Content -Path $target -Value $content -NoNewline
+
+                Write-Host "Prepared manifest: $target"
+                Write-Host "Image: $registry/$imageRepository:$($env:IMAGE_TAG)"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish Kubernetes manifests
+            inputs:
+              targetPath: $(Build.ArtifactStagingDirectory)/manifests
+              artifact: manifests
+              publishLocation: pipeline
+
+          - task: PowerShell@2
+            displayName: Report image tag
+            inputs:
+              targetType: inline
+              script: |
+                Write-Host "Image tag generated by common template: $(tagname)"
+                Write-Host "Image repository: $(acrname)/$(imageRepository)"

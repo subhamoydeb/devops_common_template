@@ -1,0 +1,141 @@
+parameters:
+  - name: appProfile
+    type: string
+
+  - name: version
+    type: string
+
+  - name: sandboxName
+    type: string
+
+  - name: createSandbox
+    type: boolean
+    default: true
+
+  - name: solutionFile
+    type: string
+
+  - name: dotnetVersion
+    type: string
+    default: '10.0.x'
+
+  - name: feedName
+    type: string
+
+  - name: publishOutputFolder
+    type: string
+    default: ''
+  - name: failBuildOnPolicyFail
+    type: boolean
+    default: true
+
+steps:
+  - task: PowerShell@2
+    displayName: Validate Veracode parameters
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+        $required = @{
+          appProfile = '${{ parameters.appProfile }}'
+          version = '${{ parameters.version }}'
+          sandboxName = '${{ parameters.sandboxName }}'
+          solutionFile = '${{ parameters.solutionFile }}'
+          feedName = '${{ parameters.feedName }}'
+        }
+
+        foreach ($entry in $required.GetEnumerator()) {
+          if ([string]::IsNullOrWhiteSpace([string]$entry.Value)) {
+            throw "Required Veracode parameter '$($entry.Key)' is empty."
+          }
+        }
+
+  - task: UseDotNet@2
+    displayName: Install .NET SDK
+    inputs:
+      packageType: sdk
+      version: '${{ parameters.dotnetVersion }}'
+
+  - task: NuGetAuthenticate@1
+    displayName: NuGet Authenticate
+
+  - task: DotNetCoreCLI@2
+    displayName: dotnet restore
+    inputs:
+      command: restore
+      projects: '${{ parameters.solutionFile }}'
+      feedsToUse: select
+      vstsFeed: '${{ parameters.feedName }}'
+      includeNuGetOrg: true
+
+  - task: DotNetCoreCLI@2
+    displayName: dotnet build
+    inputs:
+      command: build
+      projects: '${{ parameters.solutionFile }}'
+      arguments: '--configuration Release --no-restore'
+
+  - task: DotNetCoreCLI@2
+    displayName: dotnet publish
+    inputs:
+      command: publish
+      publishWebProjects: false
+      projects: '${{ parameters.solutionFile }}'
+      arguments: '-c Release -o $(Build.ArtifactStagingDirectory)/${{ parameters.publishOutputFolder }}'
+      zipAfterPublish: false
+      modifyOutputPath: false
+
+  - task: CopyFiles@2
+    displayName: Create Veracode Scan Folder
+    inputs:
+      SourceFolder: '$(Build.ArtifactStagingDirectory)/${{ parameters.publishOutputFolder }}/'
+      Contents: |
+        **/*.dll
+        **/*.pdb
+      TargetFolder: '$(Build.ArtifactStagingDirectory)/VeracodeScan'
+
+  - task: ArchiveFiles@2
+    displayName: Create Veracode Artifact
+    inputs:
+      rootFolderOrFile: '$(Build.ArtifactStagingDirectory)/VeracodeScan'
+      includeRootFolder: true
+      archiveType: zip
+      archiveFile: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip'
+
+  - task: PowerShell@2
+    displayName: Check Veracode ZIP content
+    inputs:
+      targetType: inline
+      script: |
+        $zip = "$(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip"
+        if (-not (Test-Path $zip)) {
+          throw "Veracode ZIP was not created: $zip"
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+          if ($archive.Entries.Count -eq 0) {
+            throw "Veracode ZIP contains no files."
+          }
+          foreach ($entry in $archive.Entries) {
+            Write-Host $entry.FullName
+          }
+        } finally {
+          $archive.Dispose()
+        }
+
+  - task: Veracode@3
+    displayName: Veracode Upload and Scan
+    condition: succeeded()
+    inputs:
+      ConnectionDetailsSelection: Service Connection
+      AnalysisService: SecurityProvider-VeraCode
+      veracodeAppProfile: '${{ parameters.appProfile }}'
+      version: '${{ parameters.version }}'
+      filepath: '$(Build.ArtifactStagingDirectory)/$(Build.BuildId).zip'
+      sandboxName: '${{ parameters.sandboxName }}'
+      createSandbox: ${{ parameters.createSandbox }}
+      failBuildIfUploadAndScanBuildStepFails: true
+      importResults: true
+      failBuildOnPolicyFail: ${{ parameters.failBuildOnPolicyFail }}
+      maximumWaitTime: '360'

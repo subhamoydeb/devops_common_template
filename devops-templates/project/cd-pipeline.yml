@@ -1,0 +1,104 @@
+# Project CD pipeline for Example Service API.
+# CI pipeline publishes the "manifests" artifact.
+# Configure approvals/checks on the Azure DevOps environments below.
+
+trigger: none
+pr: none
+
+resources:
+  pipelines:
+    - pipeline: ciPipeline
+      source: ExampleApi-CI
+      trigger:
+        branches:
+          include:
+            - development/exampleservice-api
+            - qa/exampleservice-api
+            - production/exampleservice-api
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Deploy_Dev
+    displayName: Deploy to DEV
+    timeoutInMinutes: 30
+    condition: and(succeeded(), eq(variables['resources.pipeline.ciPipeline.sourceBranch'], 'refs/heads/development/exampleservice-api'))
+    variables:
+      - group: Common_Variable_Group
+      - group: pipeline-config-data-dev
+    jobs:
+      - deployment: DeployDev
+        displayName: Deploy Example API to DEV AKS
+        timeoutInMinutes: 30
+        environment: exampleapi-dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ciPipeline
+                  artifact: manifests
+                - template: deploy/aks-deploy.yml
+                  parameters:
+                    tokenPattern: doublebraces
+                    rootdir: $(Pipeline.Workspace)/ciPipeline/manifests
+                    sourceFilename: ExampleApi-deployment.yml
+                    kubernetesServiceConnection: $(aksServiceConnection)
+                    namespace: $(aksNamespace)
+                    manifestsfilePath: $(Pipeline.Workspace)/ciPipeline/manifests/ExampleApi-deployment.yml
+
+  - stage: Deploy_QA
+    displayName: Deploy to QA
+    timeoutInMinutes: 45
+    dependsOn: []
+    condition: and(succeeded(), eq(variables['resources.pipeline.ciPipeline.sourceBranch'], 'refs/heads/qa/exampleservice-api'))
+    variables:
+      - group: Common_Variable_Group
+      - group: pipeline-config-data-qa
+    jobs:
+      - deployment: DeployQA
+        displayName: Deploy Example API to QA AKS
+        timeoutInMinutes: 45
+        environment: exampleapi-qa
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ciPipeline
+                  artifact: manifests
+                - template: deploy/aks-deploy.yml
+                  parameters:
+                    tokenPattern: doublebraces
+                    rootdir: $(Pipeline.Workspace)/ciPipeline/manifests
+                    sourceFilename: ExampleApi-deployment.yml
+                    kubernetesServiceConnection: $(aksServiceConnection)
+                    namespace: $(aksNamespace)
+                    manifestsfilePath: $(Pipeline.Workspace)/ciPipeline/manifests/ExampleApi-deployment.yml
+
+  - stage: Deploy_Prod
+    displayName: Deploy to PROD
+    timeoutInMinutes: 60
+    dependsOn: []
+    condition: and(succeeded(), eq(variables['resources.pipeline.ciPipeline.sourceBranch'], 'refs/heads/production/exampleservice-api'))
+    variables:
+      - group: Common_Variable_Group
+      - group: pipeline-config-data-prod
+    jobs:
+      - deployment: DeployProd
+        displayName: Deploy Example API to PROD AKS
+        timeoutInMinutes: 60
+        environment: exampleapi-prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ciPipeline
+                  artifact: manifests
+                - template: deploy/aks-deploy.yml
+                  parameters:
+                    tokenPattern: doublebraces
+                    rootdir: $(Pipeline.Workspace)/ciPipeline/manifests
+                    sourceFilename: ExampleApi-deployment.yml
+                    kubernetesServiceConnection: $(aksServiceConnection)
+                    namespace: $(aksNamespace)
+                    manifestsfilePath: $(Pipeline.Workspace)/ciPipeline/manifests/ExampleApi-deployment.yml

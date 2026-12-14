@@ -1,0 +1,197 @@
+# Reusable steps orchestrator.
+# Include this file inside a job's steps. Project-specific steps can be placed
+# before or after this template in the consuming pipeline.
+parameters:
+  - name: enableDockerBuildPush
+    type: boolean
+    default: false
+  - name: enableAksDeploy
+    type: boolean
+    default: false
+  - name: enableDotnetMendScan
+    type: boolean
+    default: false
+  - name: enableNodejsMendScan
+    type: boolean
+    default: false
+  - name: enableDotnetVeracodeScan
+    type: boolean
+    default: false
+  - name: enableTrivyScan
+    type: boolean
+    default: false
+
+  # Docker build/push
+  - name: acrServiceConnection
+    type: string
+    default: ''
+  - name: imageRepository
+    type: string
+    default: ''
+  - name: dockerfilePath
+    type: string
+    default: ''
+  - name: dockerBuildContext
+    type: string
+    default: '**'
+  - name: dockerArguments
+    type: string
+    default: 'BUILD_CONFIGURATION=$(buildConfiguration)'
+
+  # AKS deployment
+  - name: tokenPattern
+    type: string
+    default: default
+  - name: rootdir
+    type: string
+    default: ''
+  - name: sourceFilename
+    type: string
+    default: deployment.yml
+  - name: kubernetesServiceConnection
+    type: string
+    default: ''
+  - name: namespace
+    type: string
+    default: ''
+  - name: manifestsfilePath
+    type: string
+    default: deployment.yml
+
+  # Mend - .NET
+  - name: dotnetProductName
+    type: string
+    default: ''
+  - name: dotnetProjectName
+    type: string
+    default: ''
+  - name: dotnetMendConfigFile
+    type: string
+    default: ''
+  - name: dotnetSolutionFile
+    type: string
+    default: ''
+  - name: dotnetVersion
+    type: string
+    default: '10.x'
+  - name: feedName
+    type: string
+    default: ExampleOrg_Digital_Nuget_Feed
+
+  # Mend - Node.js
+  - name: nodeProductName
+    type: string
+    default: ''
+  - name: nodeProjectName
+    type: string
+    default: ''
+  - name: nodeMendConfigFile
+    type: string
+    default: ''
+  - name: nodeVersion
+    type: string
+    default: '20.x'
+
+  # Veracode
+  - name: veracodeAppProfile
+    type: string
+    default: ''
+  - name: veracodeVersion
+    type: string
+    default: ''
+  - name: veracodeSandboxName
+    type: string
+    default: ''
+  - name: veracodeCreateSandbox
+    type: boolean
+    default: true
+  - name: veracodeSolutionFile
+    type: string
+    default: ''
+  - name: veracodeDotnetVersion
+    type: string
+    default: '10.0.x'
+  - name: veracodeFeedName
+    type: string
+    default: ''
+  - name: publishOutputFolder
+    type: string
+    default: ''
+  - name: veracodeFailBuildOnPolicyFail
+    type: boolean
+    default: true
+
+  # Trivy / QP Express
+  - name: trivyProjectKey
+    type: string
+    default: ''
+  - name: trivyEnvironment
+    type: string
+    default: DEV
+  - name: trivyComponent
+    type: string
+    default: ''
+  - name: acrName
+    type: string
+    default: ''
+
+steps:
+  - ${{ if eq(parameters.enableDockerBuildPush, true) }}:
+    - template: build/docker-build-push.yml
+      parameters:
+        acrServiceConnection: ${{ parameters.acrServiceConnection }}
+        imageRepository: ${{ parameters.imageRepository }}
+        dockerfilePath: ${{ parameters.dockerfilePath }}
+        dockerBuildContext: ${{ parameters.dockerBuildContext }}
+        dockerArguments: ${{ parameters.dockerArguments }}
+
+  - ${{ if eq(parameters.enableDotnetMendScan, true) }}:
+    - template: security/dotnet-mend-scan.yml
+      parameters:
+        productName: ${{ parameters.dotnetProductName }}
+        projectName: ${{ parameters.dotnetProjectName }}
+        configFile: ${{ parameters.dotnetMendConfigFile }}
+        solutionFile: ${{ parameters.dotnetSolutionFile }}
+        dotnetVersion: ${{ parameters.dotnetVersion }}
+        feedName: ${{ parameters.feedName }}
+
+  - ${{ if eq(parameters.enableNodejsMendScan, true) }}:
+    - template: security/nodejs-mend-scan.yml
+      parameters:
+        productName: ${{ parameters.nodeProductName }}
+        projectName: ${{ parameters.nodeProjectName }}
+        configFile: ${{ parameters.nodeMendConfigFile }}
+        nodeVersion: ${{ parameters.nodeVersion }}
+
+  - ${{ if eq(parameters.enableDotnetVeracodeScan, true) }}:
+    - template: security/dotnet-veracode-scan.yml
+      parameters:
+        appProfile: ${{ parameters.veracodeAppProfile }}
+        version: ${{ parameters.veracodeVersion }}
+        sandboxName: ${{ parameters.veracodeSandboxName }}
+        createSandbox: ${{ parameters.veracodeCreateSandbox }}
+        solutionFile: ${{ parameters.veracodeSolutionFile }}
+        dotnetVersion: ${{ parameters.veracodeDotnetVersion }}
+        feedName: ${{ parameters.veracodeFeedName }}
+        publishOutputFolder: ${{ parameters.publishOutputFolder }}
+        failBuildOnPolicyFail: ${{ parameters.veracodeFailBuildOnPolicyFail }}
+
+  - ${{ if eq(parameters.enableTrivyScan, true) }}:
+    - template: security/trivy-scan.yml
+      parameters:
+        projectKey: ${{ parameters.trivyProjectKey }}
+        acrServiceConnection: ${{ parameters.acrServiceConnection }}
+        environment: ${{ parameters.trivyEnvironment }}
+        component: ${{ parameters.trivyComponent }}
+        acrName: ${{ parameters.acrName }}
+        imageRepository: ${{ parameters.imageRepository }}
+
+  - ${{ if eq(parameters.enableAksDeploy, true) }}:
+    - template: deploy/aks-deploy.yml
+      parameters:
+        tokenPattern: ${{ parameters.tokenPattern }}
+        rootdir: ${{ parameters.rootdir }}
+        sourceFilename: ${{ parameters.sourceFilename }}
+        kubernetesServiceConnection: ${{ parameters.kubernetesServiceConnection }}
+        namespace: ${{ parameters.namespace }}
+        manifestsfilePath: ${{ parameters.manifestsfilePath }}

@@ -1,0 +1,38 @@
+# Shared image-tag generation used by Docker build/push and Trivy.
+parameters:
+  - name: variableName
+    type: string
+    default: tagname
+
+steps:
+  - task: PowerShell@2
+    displayName: Generate Docker image tag
+    env:
+      SOURCE_BRANCH: $(Build.SourceBranch)
+      BUILD_ID: $(Build.BuildId)
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+
+        $branch = $env:SOURCE_BRANCH
+        $branch = $branch -replace '^refs/heads/', ''
+        $branch = $branch -replace '[^A-Za-z0-9_.-]', '-'
+        $branch = $branch.ToLowerInvariant()
+        $branch = $branch.Trim('-.')
+
+        if ([string]::IsNullOrWhiteSpace($branch)) {
+          throw "Unable to generate an image tag because the source branch is empty."
+        }
+
+        if ([string]::IsNullOrWhiteSpace($env:BUILD_ID)) {
+          throw "Unable to generate an image tag because Build.BuildId is empty."
+        }
+
+        $imageTag = "$branch-$env:BUILD_ID"
+        if ($imageTag.Length -gt 128) {
+          throw "Generated Docker image tag exceeds 128 characters: $imageTag"
+        }
+
+        Write-Host "Generated image tag: $imageTag"
+        Write-Host "##vso[task.setvariable variable=${{ parameters.variableName }};isOutput=false]$imageTag"

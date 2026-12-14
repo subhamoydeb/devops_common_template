@@ -1,0 +1,115 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exampleapi
+spec:
+  selector:
+    matchLabels:
+      name: exampleapi
+      component: exampleapi
+  template:
+    metadata:
+      labels:
+        name: exampleapi
+        component: exampleapi
+    spec:
+      terminationGracePeriodSeconds: 30
+      automountServiceAccountToken: false
+      containers:
+        - name: exampleapi
+          image: "{{containerregistryurl}}:{{tagname}}"
+          imagePullPolicy: "Always"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          env:
+            - name: TimeZoneBehavior__ApplicationTimeZone
+              value: "Central Standard Time"
+
+            - name: AzureKeyVault__SecretIdentifier
+              value: "{{AzureKeyVault__SecretIdentifier}}"
+
+            - name: AzureKeyVault__Endpoint
+              value: "{{AzureKeyVault__Endpoint}}"
+
+            - name: AZURE_TENANT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aks-keyvault-secret
+                  key: tenantid
+
+            - name: AzureKeyVault__ClientId
+              valueFrom:
+                secretKeyRef:
+                  name: aks-keyvault-secret
+                  key: clientid
+
+            - name: AzureKeyVault__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: aks-keyvault-secret
+                  key: clientsecret
+
+            - name: ServiceLogs__Backend
+              value: "File"
+
+            - name: ServiceLogs__FileBasePath
+              value: "/app/logs"
+
+          volumeMounts:
+            - name: application-logs
+              mountPath: /app/logs
+
+      volumes:
+        - name: application-logs
+          emptyDir: {}
+
+      imagePullSecrets:
+        - name: exampleapi-secret
+
+      restartPolicy: Always
+
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: agentpool
+                    operator: In
+                    values:
+                      - "{{usernodepool}}"
+
+      schedulerName: default-scheduler
+
+      tolerations:
+        - key: pool
+          operator: Equal
+          value: "{{usernodepool}}"
+          effect: NoSchedule
+
+      # Pod labels repeated here to match the selector.
+      # The template metadata labels above are the labels used by the Deployment.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  replicas: {{replicaCount}}
+  revisionHistoryLimit: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: exampleapi
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      targetPort: 8080
+  selector:
+    name: exampleapi
+    component: exampleapi

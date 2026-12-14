@@ -1,0 +1,95 @@
+parameters:
+  - name: productName
+    type: string
+    default: ''
+
+  - name: projectName
+    type: string
+    default: ''
+
+  - name: configFile
+    type: string
+
+  - name: solutionFile
+    type: string
+
+  - name: dotnetVersion
+    type: string
+    default: '10.x'
+
+  - name: feedName
+    type: string
+    default: 'ExampleOrg_Digital_Nuget_Feed'
+
+steps:
+  - task: PowerShell@2
+    displayName: Validate .NET Mend parameters
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+        if ([string]::IsNullOrWhiteSpace('${{ parameters.configFile }}')) {
+          throw "Required Mend parameter 'configFile' is empty."
+        }
+        if (-not (Test-Path -LiteralPath '${{ parameters.configFile }}')) {
+          throw "Mend configuration file not found: '${{ parameters.configFile }}'"
+        }
+        if ([string]::IsNullOrWhiteSpace('${{ parameters.solutionFile }}')) {
+          throw "Required Mend parameter 'solutionFile' is empty."
+        }
+
+  - task: UseDotNet@2
+    displayName: Install .NET SDK
+    inputs:
+      packageType: sdk
+      version: '${{ parameters.dotnetVersion }}'
+
+  - task: NuGetAuthenticate@1
+    displayName: NuGet Authenticate
+
+  - task: DotNetCoreCLI@2
+    displayName: Restore NuGet Packages
+    inputs:
+      command: restore
+      projects: '${{ parameters.solutionFile }}'
+      feedsToUse: select
+      vstsFeed: '${{ parameters.feedName }}'
+      includeNuGetOrg: true
+
+  - task: DotNetCoreCLI@2
+    displayName: Build Solution
+    inputs:
+      command: build
+      projects: '${{ parameters.solutionFile }}'
+      arguments: '--configuration Release --no-restore'
+
+  - task: JavaToolInstaller@1
+    displayName: Install Java
+    inputs:
+      versionSpec: '11'
+      jdkArchitectureOption: x64
+      jdkSourceOption: PreInstalled
+
+  - task: PowerShell@2
+    displayName: Download Mend Unified Agent
+    inputs:
+      targetType: inline
+      script: |
+        $agentPath = "$(Agent.TempDirectory)/wss-unified-agent.jar"
+        Invoke-WebRequest `
+          -Uri "https://unified-agent.s3.amazonaws.com/wss-unified-agent.jar" `
+          -OutFile $agentPath
+        Write-Host "Mend Unified Agent downloaded to $agentPath"
+        Write-Host "##vso[task.setvariable variable=MendAgentPath]$agentPath"
+
+  - task: PowerShell@2
+    displayName: Run Mend Scan
+    inputs:
+      targetType: inline
+      script: |
+        Set-Location "$(Build.SourcesDirectory)"
+        java -jar "$(MendAgentPath)" -c "${{ parameters.configFile }}"
+    env:
+      WS_APIKEY: $(ADO_WS_APIKEY)
+      WS_USERKEY: $(ADO_WS_USERKEY)
+      WS_WSS_URL: $(ADO_WS_WSS_URL)

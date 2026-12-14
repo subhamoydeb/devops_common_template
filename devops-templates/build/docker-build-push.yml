@@ -1,0 +1,79 @@
+parameters:
+  - name: acrServiceConnection
+    type: string
+    default: ''
+
+  - name: imageRepository
+    type: string
+    default: ''
+
+  - name: dockerfilePath
+    type: string
+    default: ''
+
+  - name: dockerBuildContext
+    type: string
+    default: '**'
+
+  - name: dockerArguments
+    type: string
+    default: 'BUILD_CONFIGURATION=$(buildConfiguration)'
+
+steps:
+  - template: set-image-tag.yml
+
+  - task: PowerShell@2
+    displayName: Validate Docker build parameters
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+
+        $required = @{
+          acrServiceConnection = '${{ parameters.acrServiceConnection }}'
+          imageRepository = '${{ parameters.imageRepository }}'
+          dockerfilePath = '${{ parameters.dockerfilePath }}'
+          dockerBuildContext = '${{ parameters.dockerBuildContext }}'
+        }
+
+        foreach ($entry in $required.GetEnumerator()) {
+          if ([string]::IsNullOrWhiteSpace([string]$entry.Value)) {
+            throw "Required Docker parameter '$($entry.Key)' is empty."
+          }
+        }
+
+        if (-not (Test-Path -LiteralPath '${{ parameters.dockerfilePath }}')) {
+          throw "Dockerfile not found: '${{ parameters.dockerfilePath }}'"
+        }
+        if (-not (Test-Path -LiteralPath '${{ parameters.dockerBuildContext }}')) {
+          throw "Docker build context not found: '${{ parameters.dockerBuildContext }}'"
+        }
+
+  - task: PowerShell@2
+    displayName: Verify Docker image details
+    inputs:
+      targetType: inline
+      script: |
+        Write-Host "Build number: $(Build.BuildNumber)"
+        Write-Host "Source branch: $(Build.SourceBranch)"
+        Write-Host "Image repository: ${{ parameters.imageRepository }}"
+        Write-Host "Image tag: $(tagname)"
+
+  - task: Docker@2
+    displayName: Build image
+    inputs:
+      containerRegistry: ${{ parameters.acrServiceConnection }}
+      repository: ${{ parameters.imageRepository }}
+      command: build
+      Dockerfile: ${{ parameters.dockerfilePath }}
+      buildContext: ${{ parameters.dockerBuildContext }}
+      tags: '$(tagname)'
+      arguments: '--pull --build-arg ${{ parameters.dockerArguments }}'
+
+  - task: Docker@2
+    displayName: Push image
+    inputs:
+      containerRegistry: ${{ parameters.acrServiceConnection }}
+      repository: ${{ parameters.imageRepository }}
+      command: push
+      tags: '$(tagname)'

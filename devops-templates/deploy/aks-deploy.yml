@@ -1,0 +1,68 @@
+parameters:
+  - name: tokenPattern
+    type: string
+    default: default
+
+  - name: rootdir
+    type: string
+    default: ''
+
+  - name: sourceFilename
+    type: string
+    default: 'deployment.yml'
+
+  - name: kubernetesServiceConnection
+    type: string
+    default: ''
+
+  - name: namespace
+    type: string
+    default: ''
+
+  - name: manifestsfilePath
+    type: string
+    default: deployment.yml
+
+steps:
+  - task: PowerShell@2
+    displayName: Validate deployment parameters and manifest
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+
+        $required = @{
+          kubernetesServiceConnection = '${{ parameters.kubernetesServiceConnection }}'
+          namespace = '${{ parameters.namespace }}'
+          rootdir = '${{ parameters.rootdir }}'
+          sourceFilename = '${{ parameters.sourceFilename }}'
+          manifestsfilePath = '${{ parameters.manifestsfilePath }}'
+        }
+
+        foreach ($entry in $required.GetEnumerator()) {
+          if ([string]::IsNullOrWhiteSpace([string]$entry.Value)) {
+            throw "Required AKS deployment parameter '$($entry.Key)' is empty."
+          }
+        }
+
+        $manifest = '${{ parameters.manifestsfilePath }}'
+        if (-not (Test-Path -LiteralPath $manifest)) {
+          throw "Deployment manifest not found: $manifest"
+        }
+
+  - task: replacetokens@7
+    displayName: Replace manifest tokens
+    inputs:
+      root: '${{ parameters.rootdir }}'
+      sources: '${{ parameters.sourceFilename }}'
+      tokenPattern: ${{ parameters.tokenPattern }}
+      missingVarAction: 'error'
+
+  - task: KubernetesManifest@1
+    displayName: Deploy to AKS
+    inputs:
+      action: deploy
+      connectionType: kubernetesServiceConnection
+      kubernetesServiceConnection: ${{ parameters.kubernetesServiceConnection }}
+      namespace: ${{ parameters.namespace }}
+      manifests: ${{ parameters.manifestsfilePath }}

@@ -1,0 +1,68 @@
+parameters:
+  - name: projectKey
+    type: string
+
+  - name: acrServiceConnection
+    type: string
+
+  - name: environment
+    type: string
+    default: DEV
+
+  - name: component
+    type: string
+
+  - name: acrName
+    type: string
+
+  - name: imageRepository
+    type: string
+
+steps:
+  - template: build/set-image-tag.yml
+
+  - task: PowerShell@2
+    displayName: Validate Trivy parameters
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+        $required = @{
+          projectKey = '${{ parameters.projectKey }}'
+          acrServiceConnection = '${{ parameters.acrServiceConnection }}'
+          component = '${{ parameters.component }}'
+          acrName = '${{ parameters.acrName }}'
+          imageRepository = '${{ parameters.imageRepository }}'
+        }
+
+        foreach ($entry in $required.GetEnumerator()) {
+          if ([string]::IsNullOrWhiteSpace([string]$entry.Value)) {
+            throw "Required Trivy parameter '$($entry.Key)' is empty."
+          }
+        }
+
+  - task: PowerShell@2
+    displayName: Verify Trivy image
+    inputs:
+      targetType: inline
+      script: |
+        Write-Host "Tag name: $(tagname)"
+        Write-Host "Repository: ${{ parameters.imageRepository }}"
+        Write-Host "Final image: ${{ parameters.acrName }}/${{ parameters.imageRepository }}:$(tagname)"
+
+  - task: Docker@2
+    displayName: Login to ACR
+    inputs:
+      command: login
+      containerRegistry: ${{ parameters.acrServiceConnection }}
+
+  - task: qpexpress-trivy@0
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+    inputs:
+      projectKey: '${{ parameters.projectKey }}'
+      env: '${{ parameters.environment }}'
+      component: '${{ parameters.component }}'
+      image: '${{ parameters.acrName }}/${{ parameters.imageRepository }}:$(tagname)'
+      QPExpressKey: $(QP_EXPRESS_KEY)
+      dbSave: 'True'

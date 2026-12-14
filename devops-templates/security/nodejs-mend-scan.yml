@@ -1,0 +1,80 @@
+parameters:
+  - name: productName
+    type: string
+    default: ''
+
+  - name: projectName
+    type: string
+    default: ''
+
+  - name: configFile
+    type: string
+
+  - name: nodeVersion
+    type: string
+    default: '20.x'
+
+steps:
+  - task: PowerShell@2
+    displayName: Validate Node.js Mend parameters
+    inputs:
+      targetType: inline
+      script: |
+        $ErrorActionPreference = 'Stop'
+
+        if ([string]::IsNullOrWhiteSpace('${{ parameters.configFile }}')) {
+          throw "Required Mend parameter 'configFile' is empty."
+        }
+        if (-not (Test-Path -LiteralPath '${{ parameters.configFile }}')) {
+          throw "Mend configuration file not found: '${{ parameters.configFile }}'"
+        }
+        if (-not (Test-Path -LiteralPath 'package.json')) {
+          throw "package.json not found in $(Build.SourcesDirectory)."
+        }
+
+  - task: NodeTool@0
+    displayName: Install Node.js
+    inputs:
+      versionSpec: '${{ parameters.nodeVersion }}'
+
+  - task: PowerShell@2
+    displayName: Install Node.js dependencies
+    inputs:
+      targetType: inline
+      script: |
+        Set-Location "$(Build.SourcesDirectory)"
+        if (Test-Path "package-lock.json") {
+          npm ci
+        } else {
+          throw "package-lock.json is required for reproducible Mend dependency scanning."
+        }
+
+  - task: JavaToolInstaller@1
+    displayName: Install Java
+    inputs:
+      versionSpec: '11'
+      jdkArchitectureOption: x64
+      jdkSourceOption: PreInstalled
+
+  - task: PowerShell@2
+    displayName: Download Mend Unified Agent
+    inputs:
+      targetType: inline
+      script: |
+        $agentPath = "$(Agent.TempDirectory)/wss-unified-agent.jar"
+        Invoke-WebRequest `
+          -Uri "https://unified-agent.s3.amazonaws.com/wss-unified-agent.jar" `
+          -OutFile $agentPath
+        Write-Host "##vso[task.setvariable variable=MendAgentPath]$agentPath"
+
+  - task: PowerShell@2
+    displayName: Run Mend Scan
+    inputs:
+      targetType: inline
+      script: |
+        Set-Location "$(Build.SourcesDirectory)"
+        java -jar "$(MendAgentPath)" -c "${{ parameters.configFile }}"
+    env:
+      WS_APIKEY: $(ADO_WS_APIKEY)
+      WS_USERKEY: $(ADO_WS_USERKEY)
+      WS_WSS_URL: $(ADO_WS_WSS_URL)
