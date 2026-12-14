@@ -13,10 +13,10 @@ trigger:
   paths:
     include:
       - ExampleService-api/**
-      - project/**
-      - common-pipeline.yml
-      - build/**
-      - security/**
+      - devops-templates/project/**
+      - devops-templates/common-pipeline.yml
+      - devops-templates/build/**
+      - devops-templates/security/**
 
 pr: none
 
@@ -47,6 +47,8 @@ variables:
     value: $(Build.SourcesDirectory)/ExampleService-api
   - name: solutionFile
     value: $(Build.SourcesDirectory)/ExampleService-api/**/*.sln
+  - name: nugetFeed
+    value: b94c288d-0e4f-4ceb-862b-b5db3554d9f6
   - name: mendConfigFile
     value: $(Build.SourcesDirectory)/ExampleService-api/mend/wss-unified-agent.config
   - name: dotnetVersion
@@ -73,9 +75,35 @@ stages:
           - checkout: self
             clean: true
 
+          - task: UseDotNet@2
+            displayName: Install .NET SDK for application tests
+            inputs:
+              packageType: sdk
+              version: $(dotnetVersion)
+
+          - task: NuGetAuthenticate@1
+            displayName: Authenticate to NuGet feeds for application tests
+
+          - task: DotNetCoreCLI@2
+            displayName: Restore application test dependencies
+            inputs:
+              command: restore
+              projects: $(solutionFile)
+              feedsToUse: select
+              vstsFeed: $(nugetFeed)
+              includeNuGetOrg: true
+
+          - task: DotNetCoreCLI@2
+            displayName: Run application tests
+            inputs:
+              command: test
+              projects: $(solutionFile)
+              arguments: --configuration Release --no-restore
+              publishTestResults: true
+
           # Common modules are opt-in. A project can add its own steps before
           # or after this call without editing the shared templates.
-          - template: common-pipeline.yml
+          - template: devops-templates/common-pipeline.yml
             parameters:
               enableDockerBuildPush: true
               enableAksDeploy: false
@@ -90,12 +118,10 @@ stages:
               dockerBuildContext: $(dockerBuildContext)
               dockerArguments: 'BUILD_CONFIGURATION=Release'
 
-              dotnetProductName: ExampleServiceAPI
-              dotnetProjectName: ExampleService-api
               dotnetMendConfigFile: $(mendConfigFile)
               dotnetSolutionFile: $(solutionFile)
               dotnetVersion: $(dotnetVersion)
-              feedName: b94c288d-0e4f-4ceb-862b-b5db3554d9f6
+              feedName: $(nugetFeed)
 
               veracodeAppProfile: $(veracodeAppProfile)
               veracodeVersion: ExampleService-api-$(Build.BuildNumber)
@@ -103,7 +129,7 @@ stages:
               veracodeCreateSandbox: true
               veracodeSolutionFile: $(solutionFile)
               veracodeDotnetVersion: 8.0.x
-              veracodeFeedName: b94c288d-0e4f-4ceb-862b-b5db3554d9f6
+              veracodeFeedName: $(nugetFeed)
               publishOutputFolder: exampleservice-api
               veracodeFailBuildOnPolicyFail: true
 
@@ -127,7 +153,7 @@ stages:
               script: |
                 $ErrorActionPreference = 'Stop'
 
-                $source = Join-Path $env:SOURCE_DIRECTORY "project/manifests/ExampleApi-deployment.yml"
+                $source = Join-Path $env:SOURCE_DIRECTORY "devops-templates/project/manifests/ExampleApi-deployment.yml"
                 $targetDir = Join-Path $env:ARTIFACT_DIRECTORY "manifests"
                 $target = Join-Path $targetDir "ExampleApi-deployment.yml"
                 New-Item -ItemType Directory -Force -Path $targetDir | Out-Null

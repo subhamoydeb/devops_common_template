@@ -1,0 +1,26 @@
+trigger:
+  paths:
+    include:
+      - devops-templates/**
+
+pr:
+  paths:
+    include:
+      - devops-templates/**
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+
+  - task: UsePythonVersion@0
+    displayName: Select Python
+    inputs:
+      versionSpec: 3.12
+
+  - script: python -m pip install --disable-pip-version-check --requirement devops-templates/validation/requirements.txt
+    displayName: Install YAML validation dependency
+
+  - script: python devops-templates/validation/validate_templates.py
+    displayName: Validate YAML and template references

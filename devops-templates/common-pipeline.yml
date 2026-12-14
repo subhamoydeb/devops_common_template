@@ -59,12 +59,6 @@ parameters:
     default: deployment.yml
 
   # Mend - .NET
-  - name: dotnetProductName
-    type: string
-    default: ''
-  - name: dotnetProjectName
-    type: string
-    default: ''
   - name: dotnetMendConfigFile
     type: string
     default: ''
@@ -79,12 +73,6 @@ parameters:
     default: ExampleOrg_Digital_Nuget_Feed
 
   # Mend - Node.js
-  - name: nodeProductName
-    type: string
-    default: ''
-  - name: nodeProjectName
-    type: string
-    default: ''
   - name: nodeMendConfigFile
     type: string
     default: ''
@@ -137,7 +125,7 @@ parameters:
 
 steps:
   - ${{ if eq(parameters.enableDockerBuildPush, true) }}:
-    - template: build/docker-build-push.yml
+    - template: devops-templates/build/docker-build-push.yml
       parameters:
         acrServiceConnection: ${{ parameters.acrServiceConnection }}
         imageRepository: ${{ parameters.imageRepository }}
@@ -146,25 +134,21 @@ steps:
         dockerArguments: ${{ parameters.dockerArguments }}
 
   - ${{ if eq(parameters.enableDotnetMendScan, true) }}:
-    - template: security/dotnet-mend-scan.yml
+    - template: devops-templates/security/dotnet-mend-scan.yml
       parameters:
-        productName: ${{ parameters.dotnetProductName }}
-        projectName: ${{ parameters.dotnetProjectName }}
         configFile: ${{ parameters.dotnetMendConfigFile }}
         solutionFile: ${{ parameters.dotnetSolutionFile }}
         dotnetVersion: ${{ parameters.dotnetVersion }}
         feedName: ${{ parameters.feedName }}
 
   - ${{ if eq(parameters.enableNodejsMendScan, true) }}:
-    - template: security/nodejs-mend-scan.yml
+    - template: devops-templates/security/nodejs-mend-scan.yml
       parameters:
-        productName: ${{ parameters.nodeProductName }}
-        projectName: ${{ parameters.nodeProjectName }}
         configFile: ${{ parameters.nodeMendConfigFile }}
         nodeVersion: ${{ parameters.nodeVersion }}
 
   - ${{ if eq(parameters.enableDotnetVeracodeScan, true) }}:
-    - template: security/dotnet-veracode-scan.yml
+    - template: devops-templates/security/dotnet-veracode-scan.yml
       parameters:
         appProfile: ${{ parameters.veracodeAppProfile }}
         version: ${{ parameters.veracodeVersion }}
@@ -177,7 +161,7 @@ steps:
         failBuildOnPolicyFail: ${{ parameters.veracodeFailBuildOnPolicyFail }}
 
   - ${{ if eq(parameters.enableTrivyScan, true) }}:
-    - template: security/trivy-scan.yml
+    - template: devops-templates/security/trivy-scan.yml
       parameters:
         projectKey: ${{ parameters.trivyProjectKey }}
         acrServiceConnection: ${{ parameters.acrServiceConnection }}
@@ -187,7 +171,7 @@ steps:
         imageRepository: ${{ parameters.imageRepository }}
 
   - ${{ if eq(parameters.enableAksDeploy, true) }}:
-    - template: deploy/aks-deploy.yml
+    - template: devops-templates/deploy/aks-deploy.yml
       parameters:
         tokenPattern: ${{ parameters.tokenPattern }}
         rootdir: ${{ parameters.rootdir }}

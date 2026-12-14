@@ -130,12 +130,14 @@ resources:
     - repository: commonTemplates
       type: git
       name: <Azure-DevOps-Project>/<Common-Templates-Repository>
-      ref: refs/heads/main
+      ref: refs/tags/v1.0.0
 ```
 
 The alias (`commonTemplates`) is used in template references. If the
 application pipeline is stored in this same repository instead, use the
 relative template path without the `@commonTemplates` suffix.
+Use a tag that has actually been published by the template repository; the
+`v1.0.0` value above is an example release reference.
 
 ### 3. Call the shared CI steps
 
@@ -219,7 +221,8 @@ to the organization's actual resource names.
 - Set CI branch and path triggers to the application repository's strategy.
 - Set CD pipeline-resource triggers and stage conditions to the same branches.
 - Create Azure DevOps Environments for deployment targets and configure
-  approvals/checks outside YAML.
+  approvals/checks outside YAML. Configure an exclusive lock on production;
+  the example CD stage uses sequential lock behavior to avoid racing deploys.
 - Confirm installed Azure DevOps task/extension versions and permissions.
   The templates use tasks including `Docker@2`, `KubernetesManifest@1`,
   `replacetokens@7`, `Veracode@3`, and `qpexpress-trivy@0`.
@@ -228,6 +231,25 @@ to the organization's actual resource names.
 - Run the pipeline in a non-production environment first; verify the image
   tag, scan results, published artifact, and deployed workload before
   enabling production.
+
+### Automated template validation
+
+`devops-templates/validation/azure-pipelines-validation.yml` checks YAML
+syntax, JSON syntax, and local template references. Register it as an Azure
+DevOps pipeline and require it as a branch-policy build validation for pull
+requests in Azure Repos. Its PR trigger can also be used with providers that
+support YAML PR triggers. This validates file structure and references; Azure
+DevOps still performs the authoritative template compilation when a consumer
+pipeline runs.
+
+The example CI pipeline runs the application's .NET tests before the shared
+template can build or push the image. Ensure the solution includes the intended
+test projects and that test results are published; add equivalent test steps
+for applications using other stacks. Veracode is configured to fail on policy
+failure. Configure the Mend policy in its configuration file and confirm the
+agent exits non-zero for blocking findings. Also confirm the installed QP
+Express/Trivy task is configured to fail the pipeline for findings that your
+organization treats as blocking before relying on it as a release gate.
 
 ## Supplied Example Service API pipelines
 
@@ -256,8 +278,11 @@ Veracode profile, Trivy component, NuGet feed, ACR values, and branch names
 with the application owner before use. These are sample-specific settings,
 not defaults for a new application.
 
-The `dpm_id.json` file is a placeholder. Replace it with the schema and values
-required by your organization before adopting the repository.
+The `dpm_id.json` file contains illustrative dummy data and is not consumed by
+the shared YAML templates. Its schema is not defined in this repository. Do
+not use the dummy value in a real environment; the owning team must replace it
+with the organization's approved schema and value, or confirm that the file
+is unnecessary and remove it.
 
 ## Module dependencies and order
 
@@ -295,3 +320,9 @@ templates, prefer an optional parameter with a safe default, preserve existing
 consumer behavior, and document any migration needed for incompatible
 changes. Use a pull request and validate at least one consumer pipeline before
 rolling a shared-template change out broadly.
+
+Publish compatible changes using semantic version tags (`vMAJOR.MINOR.PATCH`).
+Consumers should pin to a tested tag and upgrade deliberately; reserve major
+versions for breaking changes. The template maintainers own compatibility,
+release notes, and validation-pipeline health. Application owners own their
+tests, environment values, service connections, and deployment approvals.

@@ -22,6 +22,7 @@ pool:
 stages:
   - stage: Deploy_Dev
     displayName: Deploy to DEV
+    dependsOn: []
     timeoutInMinutes: 30
     condition: and(succeeded(), eq(variables['resources.pipeline.ciPipeline.sourceBranch'], 'refs/heads/development/exampleservice-api'))
     variables:
@@ -38,7 +39,7 @@ stages:
               steps:
                 - download: ciPipeline
                   artifact: manifests
-                - template: deploy/aks-deploy.yml
+                - template: devops-templates/deploy/aks-deploy.yml
                   parameters:
                     tokenPattern: doublebraces
                     rootdir: $(Pipeline.Workspace)/ciPipeline/manifests
@@ -66,7 +67,7 @@ stages:
               steps:
                 - download: ciPipeline
                   artifact: manifests
-                - template: deploy/aks-deploy.yml
+                - template: devops-templates/deploy/aks-deploy.yml
                   parameters:
                     tokenPattern: doublebraces
                     rootdir: $(Pipeline.Workspace)/ciPipeline/manifests
@@ -79,6 +80,7 @@ stages:
     displayName: Deploy to PROD
     timeoutInMinutes: 60
     dependsOn: []
+    lockBehavior: sequential
     condition: and(succeeded(), eq(variables['resources.pipeline.ciPipeline.sourceBranch'], 'refs/heads/production/exampleservice-api'))
     variables:
       - group: Common_Variable_Group
@@ -94,7 +96,7 @@ stages:
               steps:
                 - download: ciPipeline
                   artifact: manifests
-                - template: deploy/aks-deploy.yml
+                - template: devops-templates/deploy/aks-deploy.yml
                   parameters:
                     tokenPattern: doublebraces
                     rootdir: $(Pipeline.Workspace)/ciPipeline/manifests

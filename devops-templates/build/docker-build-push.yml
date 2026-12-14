@@ -20,7 +20,7 @@ parameters:
     default: 'BUILD_CONFIGURATION=$(buildConfiguration)'
 
 steps:
-  - template: set-image-tag.yml
+  - template: devops-templates/build/set-image-tag.yml
 
   - task: PowerShell@2
     displayName: Validate Docker build parameters

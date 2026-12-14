@@ -1,12 +1,4 @@
 parameters:
-  - name: productName
-    type: string
-    default: ''
-
-  - name: projectName
-    type: string
-    default: ''
-
   - name: configFile
     type: string
 
@@ -89,6 +81,9 @@ steps:
       script: |
         Set-Location "$(Build.SourcesDirectory)"
         java -jar "$(MendAgentPath)" -c "${{ parameters.configFile }}"
+        if ($LASTEXITCODE -ne 0) {
+          throw "Mend Unified Agent failed with exit code $LASTEXITCODE."
+        }
     env:
       WS_APIKEY: $(ADO_WS_APIKEY)
       WS_USERKEY: $(ADO_WS_USERKEY)
